@@ -8,7 +8,7 @@ from faker import Faker
 import config
 
 
-# Initialize Faker for Indian names and realistic company details
+# Initialize Faker using Indian locale
 fake = Faker("en_IN")
 
 
@@ -33,7 +33,7 @@ def generate_gps_coordinates(route, reading_number):
 
 
 def generate_shipment(shipment_number):
-    """Generate shipment metadata and its sensor readings."""
+    """Generate shipment details and sensor readings."""
 
     medicine = random.choice(config.MEDICINES)
     route = random.choice(config.ROUTES)
@@ -43,13 +43,14 @@ def generate_shipment(shipment_number):
 
     dispatch_time = datetime.now(timezone.utc)
 
+    # Shipment information
     shipment = {
         "shipment_code": shipment_code,
         "medicine_code": medicine["medicine_code"],
         "medicine_name": medicine["medicine_name"],
         "vehicle_code": vehicle_code,
 
-        # Faker-generated shipment metadata
+        # Faker-generated information
         "carrier_name": fake.company(),
         "driver_name": fake.name(),
 
@@ -64,9 +65,10 @@ def generate_shipment(shipment_number):
         "readings": []
     }
 
+    # Generate sensor readings
     for reading_number in range(config.READINGS_PER_SHIPMENT):
 
-        # Generate normal temperatures or temperature breaches
+        # Generate normal temperature or temperature breach
         if random.random() < 0.15:
             temperature = round(
                 random.uniform(
@@ -96,13 +98,13 @@ def generate_shipment(shipment_number):
             2
         )
 
-        # Generate route-based GPS coordinates
+        # Generate GPS coordinates
         latitude, longitude = generate_gps_coordinates(
             route,
             reading_number
         )
 
-        # Generate timestamp at five-minute intervals
+        # Generate timestamps at five-minute intervals
         recorded_at = dispatch_time + timedelta(
             minutes=5 * reading_number
         )
@@ -137,10 +139,7 @@ def main():
 
     shipments = generate_all_shipments()
 
-    # Display generated data
-    print(json.dumps(shipments, indent=4))
-
-    # Save generated data in the current folder
+    # Save generated data
     output_file = Path(__file__).with_name(
         "generated_shipments.json"
     )
@@ -148,30 +147,38 @@ def main():
     with open(output_file, "w", encoding="utf-8") as file:
         json.dump(shipments, file, indent=4)
 
+    # Calculate summary
     total_readings = sum(
         len(shipment["readings"])
         for shipment in shipments
     )
 
-    total_breaches = sum(
-        1
-        for shipment in shipments
-        for reading in shipment["readings"]
-        if (
-            reading["temperature_c"]
-            > next(
-                medicine["max_temperature"]
-                for medicine in config.MEDICINES
-                if medicine["medicine_code"] == shipment["medicine_code"]
-            )
+    total_breaches = 0
+
+    for shipment in shipments:
+        medicine = next(
+            item for item in config.MEDICINES
+            if item["medicine_code"] == shipment["medicine_code"]
         )
-    )
+
+        for reading in shipment["readings"]:
+            if reading["temperature_c"] > medicine["max_temperature"]:
+                total_breaches += 1
 
     print("\nGeneration completed successfully!")
     print(f"Total shipments: {len(shipments)}")
     print(f"Total sensor readings: {total_readings}")
     print(f"Total temperature breaches: {total_breaches}")
     print(f"Output saved to: {output_file}")
+
+    print("\nSample shipment metadata:")
+
+    if shipments:
+        print(json.dumps({
+            "shipment_code": shipments[0]["shipment_code"],
+            "carrier_name": shipments[0]["carrier_name"],
+            "driver_name": shipments[0]["driver_name"]
+        }, indent=4))
 
 
 if __name__ == "__main__":
