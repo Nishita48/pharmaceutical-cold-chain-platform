@@ -1,17 +1,19 @@
 
 import random
 import json
-
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from faker import Faker
 import config
 
 
+# Initialize Faker for Indian names and realistic company details
+fake = Faker("en_IN")
+
+
 def generate_gps_coordinates(route, reading_number):
-    """
-    Generate GPS coordinates along the selected shipment route.
-    """
+    """Generate GPS coordinates along the selected shipment route."""
 
     total_readings = config.READINGS_PER_SHIPMENT
 
@@ -31,9 +33,7 @@ def generate_gps_coordinates(route, reading_number):
 
 
 def generate_shipment(shipment_number):
-    """
-    Generate one pharmaceutical shipment with sensor readings.
-    """
+    """Generate shipment metadata and its sensor readings."""
 
     medicine = random.choice(config.MEDICINES)
     route = random.choice(config.ROUTES)
@@ -48,19 +48,25 @@ def generate_shipment(shipment_number):
         "medicine_code": medicine["medicine_code"],
         "medicine_name": medicine["medicine_name"],
         "vehicle_code": vehicle_code,
+
+        # Faker-generated shipment metadata
+        "carrier_name": fake.company(),
+        "driver_name": fake.name(),
+
         "origin": route["origin"],
         "destination": route["destination"],
+
         "shipment_status": random.choice(
             ["Created", "Dispatched", "In Transit"]
         ),
+
         "dispatch_time": dispatch_time.isoformat(),
         "readings": []
     }
 
-    # Generate sensor readings
     for reading_number in range(config.READINGS_PER_SHIPMENT):
 
-        # Simulate occasional temperature breaches
+        # Generate normal temperatures or temperature breaches
         if random.random() < 0.15:
             temperature = round(
                 random.uniform(
@@ -90,13 +96,13 @@ def generate_shipment(shipment_number):
             2
         )
 
-        # Generate GPS coordinates along the route
+        # Generate route-based GPS coordinates
         latitude, longitude = generate_gps_coordinates(
             route,
             reading_number
         )
 
-        # Generate readings at five-minute intervals
+        # Generate timestamp at five-minute intervals
         recorded_at = dispatch_time + timedelta(
             minutes=5 * reading_number
         )
@@ -115,9 +121,7 @@ def generate_shipment(shipment_number):
 
 
 def generate_all_shipments():
-    """
-    Generate multiple pharmaceutical shipments.
-    """
+    """Generate all configured shipments."""
 
     shipments = []
 
@@ -129,13 +133,14 @@ def generate_all_shipments():
 
 
 def main():
+    """Generate shipment data and save it as JSON."""
 
     shipments = generate_all_shipments()
 
-    # Display generated shipment data
+    # Display generated data
     print(json.dumps(shipments, indent=4))
 
-    # Save generated data to JSON
+    # Save generated data in the current folder
     output_file = Path(__file__).with_name(
         "generated_shipments.json"
     )
@@ -148,9 +153,24 @@ def main():
         for shipment in shipments
     )
 
+    total_breaches = sum(
+        1
+        for shipment in shipments
+        for reading in shipment["readings"]
+        if (
+            reading["temperature_c"]
+            > next(
+                medicine["max_temperature"]
+                for medicine in config.MEDICINES
+                if medicine["medicine_code"] == shipment["medicine_code"]
+            )
+        )
+    )
+
     print("\nGeneration completed successfully!")
     print(f"Total shipments: {len(shipments)}")
     print(f"Total sensor readings: {total_readings}")
+    print(f"Total temperature breaches: {total_breaches}")
     print(f"Output saved to: {output_file}")
 
 
