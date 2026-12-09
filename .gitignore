@@ -1,0 +1,12 @@
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Generated shipment data
+data-generator/generated_shipments.json
+
+# Environment variables
+.env
+.env.*
+!.env.example
