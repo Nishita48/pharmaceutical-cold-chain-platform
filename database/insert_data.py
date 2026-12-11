@@ -38,9 +38,9 @@ def parse_timestamp(value):
     if not value:
         return None
 
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).replace(
-        tzinfo=None
-    )
+    return datetime.fromisoformat(
+        value.replace("Z", "+00:00")
+    ).replace(tzinfo=None)
 
 
 def insert_shipments(shipments):
@@ -142,13 +142,112 @@ def insert_shipments(shipments):
     return shipment_ids
 
 
+def insert_raw_readings(shipments):
+    """Insert sensor readings into the raw readings table."""
+
+    inserted_count = 0
+    skipped_count = 0
+
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+
+            for shipment in shipments:
+
+                cursor.execute(
+                    """
+                    SELECT shipment_id
+                    FROM shipments
+                    WHERE shipment_code = %s;
+                    """,
+                    (shipment["shipment_code"],)
+                )
+
+                result = cursor.fetchone()
+
+                if not result:
+                    raise ValueError(
+                        f"Shipment not found: {shipment['shipment_code']}"
+                    )
+
+                shipment_id = result[0]
+
+                for reading in shipment.get("readings", []):
+
+                    recorded_at = parse_timestamp(
+                        reading["recorded_at"]
+                    )
+
+                    # Check whether this reading already exists.
+                    cursor.execute(
+                        """
+                        SELECT raw_reading_id
+                        FROM sensor_readings_raw
+                        WHERE shipment_id = %s
+                          AND recorded_at IS NOT DISTINCT FROM %s
+                          AND temperature_c IS NOT DISTINCT FROM %s
+                          AND humidity_percent IS NOT DISTINCT FROM %s
+                          AND latitude IS NOT DISTINCT FROM %s
+                          AND longitude IS NOT DISTINCT FROM %s;
+                        """,
+                        (
+                            shipment_id,
+                            recorded_at,
+                            reading["temperature_c"],
+                            reading["humidity_percent"],
+                            reading["latitude"],
+                            reading["longitude"]
+                        )
+                    )
+
+                    if cursor.fetchone():
+                        skipped_count += 1
+                        continue
+
+                    cursor.execute(
+                        """
+                        INSERT INTO sensor_readings_raw (
+                            shipment_id,
+                            temperature_c,
+                            humidity_percent,
+                            latitude,
+                            longitude,
+                            recorded_at,
+                            raw_payload
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb);
+                        """,
+                        (
+                            shipment_id,
+                            reading["temperature_c"],
+                            reading["humidity_percent"],
+                            reading["latitude"],
+                            reading["longitude"],
+                            recorded_at,
+                            json.dumps(reading)
+                        )
+                    )
+
+                    inserted_count += 1
+
+    print("\nRAW SENSOR READING INSERTION SUMMARY")
+    print("------------------------------------")
+    print(f"New readings inserted: {inserted_count}")
+    print(f"Existing readings skipped: {skipped_count}")
+    print(
+        f"Total readings processed: "
+        f"{inserted_count + skipped_count}"
+    )
+
+
 def main():
-    print("\nStarting PostgreSQL shipment insertion...\n")
+    print("\nStarting PostgreSQL data insertion...\n")
 
     shipments = load_generated_shipments()
-    insert_shipments(shipments)
 
-    print("\nShipment insertion completed successfully!")
+    insert_shipments(shipments)
+    insert_raw_readings(shipments)
+
+    print("\nDatabase insertion completed successfully!")
 
 
 if __name__ == "__main__":
