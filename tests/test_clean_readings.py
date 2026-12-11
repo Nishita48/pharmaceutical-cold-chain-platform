@@ -1,6 +1,14 @@
 
 import unittest
 
+import sys
+from pathlib import Path
+
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parent.parent / "ingestion")
+)
+
 from clean_readings import clean_readings
 
 

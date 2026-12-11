@@ -1,6 +1,7 @@
 
 import json
 import sys
+import psycopg
 from pathlib import Path
 from datetime import datetime
 
@@ -239,15 +240,32 @@ def insert_raw_readings(shipments):
     )
 
 
+
 def main():
     print("\nStarting PostgreSQL data insertion...\n")
 
-    shipments = load_generated_shipments()
+    try:
+        shipments = load_generated_shipments()
 
-    insert_shipments(shipments)
-    insert_raw_readings(shipments)
+        insert_shipments(shipments)
+        insert_raw_readings(shipments)
 
-    print("\nDatabase insertion completed successfully!")
+        print("\nDatabase insertion completed successfully!")
+
+    except FileNotFoundError as error:
+        print(f"File error: {error}")
+
+    except json.JSONDecodeError as error:
+        print(f"Invalid JSON data: {error}")
+
+    except ValueError as error:
+        print(f"Data validation error: {error}")
+
+    except psycopg.OperationalError as error:
+        print(f"Database connection failed: {error}")
+
+    except psycopg.Error as error:
+        print(f"Database operation failed: {error}")
 
 
 if __name__ == "__main__":
