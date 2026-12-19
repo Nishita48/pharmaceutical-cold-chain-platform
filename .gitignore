@@ -1,12 +1,27 @@
-
-# Python cache files
+# Python cache
 __pycache__/
 *.py[cod]
 
-# Generated shipment data
-data-generator/generated_shipments.json
+# Virtual environments
+.venv/
+venv/
 
 # Environment variables
 .env
 .env.*
 !.env.example
+
+# Generated shipment data
+data-generator/generated_shipments.json
+
+# Airflow generated files
+airflow/logs/
+airflow/config/airflow.cfg
+airflow/plugins/__pycache__/
+
+# Database files
+*.db
+*.sqlite3
+
+# IDE files
+.vscode/
