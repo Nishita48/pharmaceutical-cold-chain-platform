@@ -125,10 +125,10 @@ if __name__ == "__main__":
             "recorded_at": "2026-12-11T10:05:00"
         }
     ]
-
+    
     cleaned, rejected = clean_readings(sample_readings)
 
-    print("DATA CLEANING SUMMARY")
+    print("\nDATA CLEANING SUMMARY")
     print("---------------------")
     print(f"Input readings: {len(sample_readings)}")
     print(f"Cleaned readings: {len(cleaned)}")
@@ -140,4 +140,5 @@ if __name__ == "__main__":
 
     if rejected:
         print("\nRejected records:")
-        print(rejected)
+        for item in rejected:
+            print(item)
