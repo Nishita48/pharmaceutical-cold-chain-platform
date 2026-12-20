@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import os
 import sys
 import requests
+import pendulum
 
 from airflow import DAG
 from airflow.providers.standard.operators.python import PythonOperator
@@ -79,7 +80,7 @@ with DAG(
     dag_id="pharmaceutical_shipment_ingestion",
     default_args=default_args,
     description="Fetch, store, and clean pharmaceutical shipment data",
-    start_date=datetime(2026, 12, 20),
+    start_date=pendulum.datetime(2026, 12, 20, tz="Asia/Kolkata"),
     schedule="*/5 * * * *",
     catchup=False,
     tags=["life-sciences", "ingestion"],
