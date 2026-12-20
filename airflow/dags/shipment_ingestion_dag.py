@@ -1,3 +1,4 @@
+
 from datetime import datetime, timedelta
 
 import os
@@ -11,6 +12,15 @@ API_URL = os.getenv(
     "http://host.docker.internal:8000"
 )
 
+# Default settings for Airflow tasks
+default_args = {
+    "owner": "life-sciences",
+    "retries": 2,
+    "retry_delay": timedelta(minutes=1),
+}
+
+
+# Function to fetch shipment data from FastAPI
 def fetch_shipments():
 
     print("Starting shipment ingestion...")
