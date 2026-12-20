@@ -5,6 +5,8 @@ import psycopg
 from pathlib import Path
 from datetime import datetime
 
+from ingestion.clean_readings import clean_readings
+
 # Allow importing connection.py from this folder
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -178,7 +180,6 @@ def insert_raw_readings(shipments):
                         reading["recorded_at"]
                     )
 
-                    # Check whether this reading already exists.
                     cursor.execute(
                         """
                         SELECT raw_reading_id
@@ -234,11 +235,105 @@ def insert_raw_readings(shipments):
     print("------------------------------------")
     print(f"New readings inserted: {inserted_count}")
     print(f"Existing readings skipped: {skipped_count}")
+    print(f"Total readings processed: {inserted_count + skipped_count}")
+
+
+def fetch_raw_readings():
+    """Fetch raw sensor readings from PostgreSQL."""
+
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+
+            cursor.execute(
+                """
+                SELECT
+                    raw_reading_id,
+                    shipment_id,
+                    sensor_id,
+                    temperature_c,
+                    humidity_percent,
+                    latitude,
+                    longitude,
+                    recorded_at
+                FROM sensor_readings_raw
+                ORDER BY raw_reading_id;
+                """
+            )
+
+            columns = [
+                description.name
+                for description in cursor.description
+            ]
+
+            rows = cursor.fetchall()
+
+            raw_readings = [
+                dict(zip(columns, row))
+                for row in rows
+            ]
+
+    return raw_readings
+
+
+def insert_cleaned_readings():
+    """Clean raw sensor readings and insert valid records."""
+
+    # Fetch raw readings
+    raw_readings = fetch_raw_readings()
+
+    # Clean and validate readings
+    cleaned_readings, rejected_readings = clean_readings(raw_readings)
+
+    inserted_count = 0
+
+    # Insert cleaned readings
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+
+            for reading in cleaned_readings:
+
+                cursor.execute(
+                    """
+                    INSERT INTO sensor_readings_cleaned (
+                        raw_reading_id,
+                        shipment_id,
+                        sensor_id,
+                        temperature_c,
+                        humidity_percent,
+                        latitude,
+                        longitude,
+                        recorded_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (raw_reading_id) DO NOTHING;
+                    """,
+                    (
+                        reading["raw_reading_id"],
+                        reading["shipment_id"],
+                        reading.get("sensor_id"),
+                        reading["temperature_c"],
+                        reading.get("humidity_percent"),
+                        reading.get("latitude"),
+                        reading.get("longitude"),
+                        reading["recorded_at"]
+                    )
+                )
+
+                if cursor.rowcount == 1:
+                    inserted_count += 1
+
+    print("\nCLEANED READINGS INSERTION SUMMARY")
+    print("----------------------------------")
+    print("Raw readings fetched:", len(raw_readings))
+    print("Valid readings:", len(cleaned_readings))
+    print("Rejected readings:", len(rejected_readings))
+    print("New readings inserted:", inserted_count)
     print(
-        f"Total readings processed: "
-        f"{inserted_count + skipped_count}"
+        "Existing readings skipped:",
+        len(cleaned_readings) - inserted_count
     )
 
+    return inserted_count, rejected_readings
 
 
 def main():
@@ -249,6 +344,7 @@ def main():
 
         insert_shipments(shipments)
         insert_raw_readings(shipments)
+        insert_cleaned_readings()
 
         print("\nDatabase insertion completed successfully!")
 

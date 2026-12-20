@@ -8,14 +8,9 @@ from airflow import DAG
 from airflow.providers.standard.operators.python import PythonOperator
 
 
-# FastAPI configuration
-API_URL = os.getenv(
-    "API_URL",
-    "http://host.docker.internal:8000"
-)
+API_URL = os.getenv("API_URL", "http://host.docker.internal:8000")
 
 
-# Default settings for Airflow tasks
 default_args = {
     "owner": "life-sciences",
     "retries": 2,
@@ -23,20 +18,16 @@ default_args = {
 }
 
 
-# Task 1: Fetch shipment data from FastAPI
 def fetch_shipments():
-
     print("Starting shipment ingestion...")
 
     response = requests.get(
         f"{API_URL}/shipments",
         timeout=30
     )
-
     response.raise_for_status()
 
     data = response.json()
-
     shipments = data.get("shipments", [])
 
     if not shipments:
@@ -47,54 +38,73 @@ def fetch_shipments():
     return shipments
 
 
-# Task 2: Insert shipment data into PostgreSQL
-def insert_into_database(shipments):
+def insert_shipments_task(shipments):
+    print("Inserting shipment records...")
 
-    print("Starting PostgreSQL data insertion...")
-
-    # Add the project root to Python's import path
     sys.path.insert(0, "/opt/life-sciences")
 
-    # Import existing database functions
-    from database.insert_data import (
-        insert_shipments,
-        insert_raw_readings
-    )
+    from database.insert_data import insert_shipments
 
-    # Insert shipment records
     shipment_ids = insert_shipments(shipments)
 
     print(f"Shipment records processed: {len(shipment_ids)}")
 
-    # Insert raw sensor readings
+
+def insert_raw_readings_task(shipments):
+    print("Inserting raw sensor readings...")
+
+    sys.path.insert(0, "/opt/life-sciences")
+
+    from database.insert_data import insert_raw_readings
+
     insert_raw_readings(shipments)
 
-    print("PostgreSQL data insertion completed successfully!")
+    print("Raw sensor reading insertion completed.")
 
 
-# Define the DAG
+def clean_and_insert_readings_task():
+    print("Cleaning raw sensor readings...")
+
+    sys.path.insert(0, "/opt/life-sciences")
+
+    from database.insert_data import insert_cleaned_readings
+
+    inserted_count, rejected_readings = insert_cleaned_readings()
+
+    print(f"Cleaned readings inserted: {inserted_count}")
+    print(f"Rejected readings: {len(rejected_readings)}")
+
+
 with DAG(
     dag_id="pharmaceutical_shipment_ingestion",
     default_args=default_args,
-    description="Fetch pharmaceutical shipment data and store it in PostgreSQL",
+    description="Fetch, store, and clean pharmaceutical shipment data",
     start_date=datetime(2026, 12, 20),
     schedule="*/5 * * * *",
     catchup=False,
     tags=["life-sciences", "ingestion"],
 ) as dag:
 
-    # Fetch data from FastAPI
     fetch_shipment_task = PythonOperator(
         task_id="fetch_shipments",
         python_callable=fetch_shipments,
     )
 
-    # Insert fetched data into PostgreSQL
-    database_insertion_task = PythonOperator(
-        task_id="insert_into_database",
-        python_callable=insert_into_database,
+    insert_shipments = PythonOperator(
+        task_id="insert_shipments",
+        python_callable=insert_shipments_task,
         op_args=[fetch_shipment_task.output],
     )
 
-    # Define task execution order
-    fetch_shipment_task >> database_insertion_task
+    insert_raw_readings = PythonOperator(
+        task_id="insert_raw_readings",
+        python_callable=insert_raw_readings_task,
+        op_args=[fetch_shipment_task.output],
+    )
+
+    clean_readings = PythonOperator(
+        task_id="clean_and_insert_readings",
+        python_callable=clean_and_insert_readings_task,
+    )
+
+    # Task dependencies will be configured in FIN-118.
