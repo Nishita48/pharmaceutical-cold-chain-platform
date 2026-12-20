@@ -10,3 +10,25 @@ API_URL = os.getenv(
     "API_URL",
     "http://host.docker.internal:8000"
 )
+
+def fetch_shipments():
+
+    print("Starting shipment ingestion...")
+
+    response = requests.get(
+        f"{API_URL}/shipments",
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    data = response.json()
+
+    shipments = data.get("shipments", [])
+
+    if not shipments:
+        raise ValueError("No shipment data received from API")
+
+    print(f"Total shipments fetched: {len(shipments)}")
+
+    return shipments
