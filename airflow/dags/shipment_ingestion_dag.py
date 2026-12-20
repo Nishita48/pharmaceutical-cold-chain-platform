@@ -7,10 +7,13 @@ import requests
 from airflow import DAG
 from airflow.providers.standard.operators.python import PythonOperator
 
+
+# FastAPI configuration
 API_URL = os.getenv(
     "API_URL",
     "http://host.docker.internal:8000"
 )
+
 
 # Default settings for Airflow tasks
 default_args = {
@@ -42,3 +45,17 @@ def fetch_shipments():
     print(f"Total shipments fetched: {len(shipments)}")
 
     return shipments
+
+
+# Define the Airflow DAG
+with DAG(
+    dag_id="pharmaceutical_shipment_ingestion",
+    default_args=default_args,
+    description="Fetch pharmaceutical shipment data from FastAPI",
+    start_date=datetime(2026, 12, 20),
+    schedule="*/5 * * * *",
+    catchup=False,
+    tags=["life-sciences", "ingestion"],
+) as dag:
+
+    pass
