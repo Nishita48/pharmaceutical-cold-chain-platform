@@ -106,5 +106,4 @@ with DAG(
         task_id="clean_and_insert_readings",
         python_callable=clean_and_insert_readings_task,
     )
-
-    # Task dependencies will be configured in FIN-118.
+fetch_shipment_task >> insert_shipments >> insert_raw_readings >> clean_readings
