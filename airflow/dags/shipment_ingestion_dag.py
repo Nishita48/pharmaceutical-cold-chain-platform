@@ -58,4 +58,7 @@ with DAG(
     tags=["life-sciences", "ingestion"],
 ) as dag:
 
-    pass
+        fetch_shipment_task = PythonOperator(
+        task_id="fetch_shipments",
+        python_callable=fetch_shipments,
+    )
