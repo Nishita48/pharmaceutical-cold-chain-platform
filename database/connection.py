@@ -1,8 +1,11 @@
-
+from utils.logging_config import configure_logging
 import os
+import logging
 
 import psycopg
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 # Load environment variables from the project root
 load_dotenv()
@@ -10,6 +13,8 @@ load_dotenv()
 
 def get_connection():
     """Create and return a PostgreSQL database connection."""
+
+    logger.info("Attempting to connect to PostgreSQL database")
 
     required_variables = [
         "DB_HOST",
@@ -26,19 +31,30 @@ def get_connection():
     ]
 
     if missing_variables:
+        logger.error(
+            "Missing database configuration: %s",
+            missing_variables
+        )
         raise ValueError(
             f"Missing database configuration: {missing_variables}"
         )
 
-    connection = psycopg.connect(
-        host=os.getenv("DB_HOST"),
-        port=os.getenv("DB_PORT"),
-        dbname=os.getenv("DB_NAME"),
-        user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASSWORD")
-    )
+    try:
+        connection = psycopg.connect(
+            host=os.getenv("DB_HOST"),
+            port=os.getenv("DB_PORT"),
+            dbname=os.getenv("DB_NAME"),
+            user=os.getenv("DB_USER"),
+            password=os.getenv("DB_PASSWORD")
+        )
 
-    return connection
+        logger.info("PostgreSQL database connection successful")
+
+        return connection
+
+    except psycopg.Error:
+        logger.exception("Failed to connect to PostgreSQL database")
+        raise
 
 
 def test_connection():
@@ -47,6 +63,8 @@ def test_connection():
     connection = None
 
     try:
+        logger.info("Starting PostgreSQL connection test")
+
         connection = get_connection()
 
         with connection.cursor() as cursor:
@@ -56,18 +74,19 @@ def test_connection():
 
             result = cursor.fetchone()
 
-        print("PostgreSQL connection successful!")
-        print(f"Database: {result[0]}")
-        print(f"User: {result[1]}")
+        logger.info("PostgreSQL connection test successful")
+        logger.info("Connected database: %s", result[0])
+        logger.info("Connected user: %s", result[1])
 
-    except (psycopg.Error, ValueError) as error:
-        print(f"Database connection failed: {error}")
+    except (psycopg.Error, ValueError):
+        logger.exception("Database connection test failed")
 
     finally:
         if connection is not None:
             connection.close()
-            print("Database connection closed.")
+            logger.info("PostgreSQL database connection closed")
 
 
 if __name__ == "__main__":
+    configure_logging()
     test_connection()
