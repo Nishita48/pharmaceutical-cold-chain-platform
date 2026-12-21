@@ -1,50 +1,23 @@
 
 import os
+import logging
 import requests
+
+from utils.logging_config import configure_logging
+
+logger = logging.getLogger(__name__)
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 
-def fetch_all_shipments():
-    """Fetch all shipment records from the FastAPI endpoint."""
 
-    url = f"{API_URL}/shipments"
 
-    try:
-        response = requests.get(url, timeout=10)
-
-        # Raise an error if the API returns an unsuccessful status
-        response.raise_for_status()
-
-        data = response.json()
-
-        shipments = data.get("shipments", [])
-
-        print("Shipment data fetched successfully!")
-        print(f"Total shipments received: {len(shipments)}")
-
-        return shipments
-
-    except requests.exceptions.ConnectionError:
-        print("Error: Could not connect to FastAPI.")
-        print("Make sure the FastAPI server is running.")
-        return []
-
-    except requests.exceptions.Timeout:
-        print("Error: API request timed out.")
-        return []
-
-    except requests.exceptions.HTTPError as error:
-        print(f"HTTP error occurred: {error}")
-        return []
-
-    except requests.exceptions.RequestException as error:
-        print(f"Request failed: {error}")
-        return []
 
 
 def extract_sensor_readings(shipments):
     """Extract sensor readings from all shipments."""
+
+    logger.info("Starting sensor reading extraction")
 
     all_readings = []
 
@@ -67,27 +40,33 @@ def extract_sensor_readings(shipments):
 
             all_readings.append(sensor_record)
 
+    logger.info(
+        "Sensor reading extraction completed. Total readings extracted: %d",
+        len(all_readings)
+    )
+
     return all_readings
 
 
 def main():
     """Run the shipment data ingestion process."""
 
-    print("\nStarting shipment data ingestion...\n")
+    configure_logging()
+    logger.info("Starting shipment data ingestion")
 
     # Step 1: Fetch shipments from FastAPI
     shipments = fetch_all_shipments()
 
     if not shipments:
-        print("No shipment data available. Ingestion stopped.")
+        logger.warning("No shipment data available. Ingestion stopped.")
         return
 
     # Step 2: Extract sensor readings
     sensor_readings = extract_sensor_readings(shipments)
 
-    print("\nIngestion completed successfully!")
-    print(f"Total shipments fetched: {len(shipments)}")
-    print(f"Total sensor readings extracted: {len(sensor_readings)}")
+    logger.info("Ingestion completed successfully")
+    logger.info("Total shipments fetched: %d", len(shipments))
+    logger.info("Total sensor readings extracted: %d", len(sensor_readings))
 
     # Display one sample record
     if sensor_readings:
