@@ -25,3 +25,5 @@ airflow/plugins/__pycache__/
 
 # IDE files
 .vscode/
+# Application log files
+logs/
