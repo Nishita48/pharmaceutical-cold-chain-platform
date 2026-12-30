@@ -23,16 +23,14 @@ OUTPUT_FILE = (
 
 TARGET_COLUMN = "future_temperature_breach"
 
-# These columns identify the shipment or contain metadata.
-# They must not become model input features.
 EXCLUDED_COLUMNS = [
-    "shipment_code",
     "medicine_code",
     "medicine_name",
     "recorded_at",
     "current_temperature_breach",
     "temperature_scenario",
 ]
+
 
 def load_dataset():
     """Load and validate the future breach labelled dataset."""
@@ -76,11 +74,10 @@ def load_dataset():
 
 
 def create_features(df):
-    """Create leakage-safe features from current and past readings."""
+    """Create features using current and historical readings only."""
 
     df = df.copy()
 
-    # Convert timestamps and sort readings within each shipment.
     df["recorded_at"] = pd.to_datetime(
         df["recorded_at"],
         utc=True
@@ -136,10 +133,6 @@ def create_features(df):
             "temperature_c"
         ].shift(lag)
 
-        # At the beginning of a shipment, historical
-        # readings may not yet be available.
-        # Use the current reading as a neutral fallback
-        # and add an indicator for missing history.
         df[f"has_history_{lag}"] = (
             df[lag_column].notna().astype(int)
         )
@@ -173,42 +166,42 @@ def create_features(df):
 
     for window in [3, 6, 12]:
 
-        rolling = grouped["temperature_c"].transform(
-            lambda series: series.rolling(
-                window=window,
-                min_periods=1
-            ).mean()
+        rolling_group = grouped["temperature_c"]
+
+        df[f"temperature_rolling_mean_{window}"] = (
+            rolling_group.transform(
+                lambda series: series.rolling(
+                    window=window,
+                    min_periods=1
+                ).mean()
+            )
         )
 
-        df[f"temperature_rolling_mean_{window}"] = rolling
-
-        rolling_min = grouped["temperature_c"].transform(
-            lambda series: series.rolling(
-                window=window,
-                min_periods=1
-            ).min()
+        df[f"temperature_rolling_min_{window}"] = (
+            rolling_group.transform(
+                lambda series: series.rolling(
+                    window=window,
+                    min_periods=1
+                ).min()
+            )
         )
 
-        df[f"temperature_rolling_min_{window}"] = rolling_min
-
-        rolling_max = grouped["temperature_c"].transform(
-            lambda series: series.rolling(
-                window=window,
-                min_periods=1
-            ).max()
-        )
-
-        df[f"temperature_rolling_max_{window}"] = rolling_max
-
-        rolling_std = grouped["temperature_c"].transform(
-            lambda series: series.rolling(
-                window=window,
-                min_periods=2
-            ).std()
+        df[f"temperature_rolling_max_{window}"] = (
+            rolling_group.transform(
+                lambda series: series.rolling(
+                    window=window,
+                    min_periods=1
+                ).max()
+            )
         )
 
         df[f"temperature_rolling_std_{window}"] = (
-            rolling_std.fillna(0)
+            rolling_group.transform(
+                lambda series: series.rolling(
+                    window=window,
+                    min_periods=2
+                ).std()
+            ).fillna(0)
         )
 
     # --------------------------------------------------
@@ -238,7 +231,7 @@ def create_features(df):
 
 
 def main():
-    """Run the forecasting feature engineering pipeline."""
+    """Execute the future breach feature engineering pipeline."""
 
     print("=" * 60)
     print("FUTURE TEMPERATURE-BREACH FEATURE ENGINEERING")
@@ -246,35 +239,66 @@ def main():
 
     df = load_dataset()
 
-    print(f"\nInput dataset shape: {df.shape}")
+    print("\nInput dataset shape:", df.shape)
 
     df = create_features(df)
 
-    # Remove identifiers, timestamps and target-related metadata
-    # from the feature dataset.
+    # Remove unwanted metadata but preserve shipment_code.
     df = df.drop(
         columns=EXCLUDED_COLUMNS,
         errors="ignore"
     )
 
-    # Retain the target separately as the final column.
+    # Separate target from model features.
     target = df.pop(TARGET_COLUMN)
 
+    # Append target as the final column.
     df[TARGET_COLUMN] = target
 
-    # Validate the resulting dataset.
+    # --------------------------------------------------
+    # 6. Validate generated dataset
+    # --------------------------------------------------
+
     if df.isnull().any().any():
         raise ValueError(
             "Feature dataset contains missing values."
         )
 
-    if TARGET_COLUMN not in df.columns:
-        raise ValueError("Prediction target is missing.")
+    if df.select_dtypes(include="number").isin(
+        [np.inf, -np.inf]
+    ).any().any():
+        raise ValueError(
+            "Feature dataset contains infinite values."
+        )
 
     if "temperature_scenario" in df.columns:
         raise ValueError(
-            "Simulation metadata leaked into feature dataset."
+            "Simulation metadata leaked into dataset."
         )
+
+    if "shipment_code" not in df.columns:
+        raise ValueError(
+            "Shipment grouping identifier is missing."
+        )
+
+    if TARGET_COLUMN not in df.columns:
+        raise ValueError(
+            "Prediction target is missing."
+        )
+
+    # Determine actual model input columns.
+    model_features = [
+        column
+        for column in df.columns
+        if column not in [
+            "shipment_code",
+            TARGET_COLUMN
+        ]
+    ]
+
+    # --------------------------------------------------
+    # 7. Save generated dataset
+    # --------------------------------------------------
 
     OUTPUT_FILE.parent.mkdir(
         parents=True,
@@ -286,32 +310,46 @@ def main():
         index=False
     )
 
-    feature_columns = [
-        column
-        for column in df.columns
-        if column != TARGET_COLUMN
-    ]
-
     print("\nFEATURE ENGINEERING COMPLETED")
     print("-" * 60)
 
-    print(f"Output shape: {df.shape}")
-    print(f"Number of model features: {len(feature_columns)}")
-    print(f"Target column: {TARGET_COLUMN}")
+    print("Output shape:", df.shape)
 
-    print("\nMissing values:", df.isnull().sum().sum())
+    print(
+        "Number of model features:",
+        len(model_features)
+    )
+
+    print("Grouping column: shipment_code")
+    print("Target column:", TARGET_COLUMN)
+
+    print(
+        "Missing values:",
+        df.isnull().sum().sum()
+    )
+
+    print(
+        "Infinite values:",
+        df.select_dtypes(include="number")
+        .isin([np.inf, -np.inf]).sum().sum()
+    )
+
+    print(
+        "\nUnique shipments:",
+        df["shipment_code"].nunique()
+    )
 
     print(
         "\nTarget distribution:\n",
-        df[TARGET_COLUMN].value_counts()
+        df[TARGET_COLUMN].value_counts().sort_index()
     )
 
     print("\nGenerated model features:")
 
-    for column in feature_columns:
+    for column in model_features:
         print("-", column)
 
-    print(f"\nOutput saved to: {OUTPUT_FILE}")
+    print("\nOutput saved to:", OUTPUT_FILE)
 
 
 if __name__ == "__main__":
