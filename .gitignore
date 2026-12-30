@@ -27,3 +27,13 @@ airflow/plugins/__pycache__/
 .vscode/
 # Application log files
 logs/
+# Generated ML datasets
+ml/datasets/*.csv
+ml/datasets/prepared_future/
+
+# Trained model artifacts
+ml/models/*.joblib
+
+# Generated ML reports
+ml/reports/*.csv
+ml/reports/*.json
