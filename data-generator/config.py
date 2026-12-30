@@ -1,25 +1,54 @@
 
-# Number of shipments to generate
-NUM_SHIPMENTS = 5
+# ==========================================
+# SHIPMENT GENERATION CONFIGURATION
+# ==========================================
 
-# Number of sensor readings per shipment
-READINGS_PER_SHIPMENT = 10
+NUM_SHIPMENTS = 100
+
+READINGS_PER_SHIPMENT = 288
+
+READING_INTERVAL_MINUTES = 5
+
+PREDICTION_HORIZON_MINUTES = 30
+
+RANDOM_SEED = 42
 
 
-# Temperature configuration (Celsius)
+# ==========================================
+# TEMPERATURE CONFIGURATION
+# ==========================================
+
 MIN_TEMPERATURE = 2.0
 MAX_TEMPERATURE = 8.0
 
-# Temperature breach range
-BREACH_MIN_TEMPERATURE = 8.1
+BREACH_MIN_TEMPERATURE = 0.0
 BREACH_MAX_TEMPERATURE = 15.0
 
-# Humidity configuration (Percentage)
+
+# ==========================================
+# TEMPERATURE SCENARIOS
+# ==========================================
+
+TEMPERATURE_SCENARIOS = {
+    "normal": 0.50,
+    "gradual_warming": 0.20,
+    "gradual_cooling": 0.15,
+    "sudden_excursion": 0.15
+}
+
+
+# ==========================================
+# HUMIDITY CONFIGURATION
+# ==========================================
+
 MIN_HUMIDITY = 40.0
 MAX_HUMIDITY = 70.0
 
 
-# Medicine details and their permitted temperature ranges
+# ==========================================
+# MEDICINE DETAILS
+# ==========================================
+
 MEDICINES = [
     {
         "medicine_code": "MED001",
@@ -42,7 +71,10 @@ MEDICINES = [
 ]
 
 
-# Shipment routes with geographical coordinates
+# ==========================================
+# SHIPMENT ROUTES
+# ==========================================
+
 ROUTES = [
     {
         "origin": "Chennai",
