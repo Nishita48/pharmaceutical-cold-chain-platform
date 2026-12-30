@@ -29,10 +29,8 @@ REQUIRED_FIELDS = [
 
 
 def load_medicine_limits():
-    """
-    Retrieve all medicine temperature limits from PostgreSQL once
-    and store them in a dictionary for batch validation.
-    """
+    """Retrieve all medicine temperature limits from PostgreSQL once."""
+
     medicines = get_all_medicine_thresholds()
 
     medicine_limits = {}
@@ -52,12 +50,8 @@ def load_medicine_limits():
 
 
 def get_medicine_limits(medicine_code, medicine_limits=None):
-    """
-    Retrieve limits from the preloaded dictionary.
+    """Retrieve medicine-specific temperature limits."""
 
-    If no dictionary is supplied, retrieve the individual medicine
-    from PostgreSQL. Batch validation always supplies the dictionary.
-    """
     if medicine_limits is not None:
         return medicine_limits.get(medicine_code)
 
@@ -75,6 +69,7 @@ def get_medicine_limits(medicine_code, medicine_limits=None):
 
 
 def validate_reading(reading, medicine_limits=None):
+
     errors = []
 
     # Check required fields
@@ -133,7 +128,7 @@ def validate_reading(reading, medicine_limits=None):
     except (ValueError, TypeError):
         errors.append("Invalid timestamp format")
 
-    # Check medicine-specific temperature limits
+    # Retrieve medicine-specific temperature limits
     limits = get_medicine_limits(
         reading["medicine_code"],
         medicine_limits
@@ -147,23 +142,34 @@ def validate_reading(reading, medicine_limits=None):
 
     min_temp, max_temp = limits
 
-    # Temperature breaches are valid sensor records
-    if not min_temp <= reading["temperature_c"] <= max_temp:
+    # Define temperature breach conditions
+    temperature = reading["temperature_c"]
+
+    if temperature < min_temp:
         reading["temperature_status"] = "BREACH"
+        reading["breach_type"] = "LOWER_BREACH"
+
+    elif temperature > max_temp:
+        reading["temperature_status"] = "BREACH"
+        reading["breach_type"] = "UPPER_BREACH"
+
     else:
         reading["temperature_status"] = "NORMAL"
+        reading["breach_type"] = None
 
     return True, [], reading
 
 
 def validate_all_readings(readings):
+
     valid_readings = []
     invalid_readings = []
 
-    # Load all medicine thresholds only once for this batch
+    # Load thresholds once for the entire batch
     medicine_limits = load_medicine_limits()
 
     for reading in readings:
+
         is_valid, errors, checked_reading = validate_reading(
             reading.copy(),
             medicine_limits
@@ -182,6 +188,7 @@ def validate_all_readings(readings):
 
 
 def main():
+
     print("\nStarting data validation...\n")
 
     shipments = fetch_all_shipments()
@@ -201,13 +208,25 @@ def main():
 
     normal_count = len(valid_readings) - breach_count
 
+    lower_breach_count = sum(
+        1 for reading in valid_readings
+        if reading.get("breach_type") == "LOWER_BREACH"
+    )
+
+    upper_breach_count = sum(
+        1 for reading in valid_readings
+        if reading.get("breach_type") == "UPPER_BREACH"
+    )
+
     print("\nDATA VALIDATION SUMMARY")
     print("-----------------------")
     print(f"Total readings: {len(readings)}")
     print(f"Valid readings: {len(valid_readings)}")
     print(f"Invalid readings: {len(invalid_readings)}")
     print(f"Normal temperature readings: {normal_count}")
-    print(f"Temperature breaches: {breach_count}")
+    print(f"Total temperature breaches: {breach_count}")
+    print(f"Lower temperature breaches: {lower_breach_count}")
+    print(f"Upper temperature breaches: {upper_breach_count}")
 
     if invalid_readings:
         print("\nSample invalid reading:")
