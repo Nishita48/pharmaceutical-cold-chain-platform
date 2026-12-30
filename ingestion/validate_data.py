@@ -1,9 +1,19 @@
 
+import logging
 import math
 from datetime import datetime
 
-import config
-from fetch_shipments import fetch_all_shipments, extract_sensor_readings
+from database.temperature_thresholds import (
+    get_all_medicine_thresholds,
+    get_medicine_thresholds
+)
+from ingestion.fetch_shipments import (
+    fetch_all_shipments,
+    extract_sensor_readings
+)
+
+
+logger = logging.getLogger(__name__)
 
 
 REQUIRED_FIELDS = [
@@ -18,18 +28,53 @@ REQUIRED_FIELDS = [
 ]
 
 
-def get_medicine_limits(medicine_code):
-    for medicine in config.MEDICINES:
-        if medicine["medicine_code"] == medicine_code:
-            return (
-                medicine["min_temperature"],
-                medicine["max_temperature"]
-            )
+def load_medicine_limits():
+    """
+    Retrieve all medicine temperature limits from PostgreSQL once
+    and store them in a dictionary for batch validation.
+    """
+    medicines = get_all_medicine_thresholds()
 
-    return None
+    medicine_limits = {}
+
+    for medicine in medicines:
+        medicine_limits[medicine["medicine_code"]] = (
+            medicine["min_temperature_c"],
+            medicine["max_temperature_c"]
+        )
+
+    logger.info(
+        "Loaded temperature thresholds for %s medicines",
+        len(medicine_limits)
+    )
+
+    return medicine_limits
 
 
-def validate_reading(reading):
+def get_medicine_limits(medicine_code, medicine_limits=None):
+    """
+    Retrieve limits from the preloaded dictionary.
+
+    If no dictionary is supplied, retrieve the individual medicine
+    from PostgreSQL. Batch validation always supplies the dictionary.
+    """
+    if medicine_limits is not None:
+        return medicine_limits.get(medicine_code)
+
+    try:
+        medicine = get_medicine_thresholds(medicine_code)
+
+        return (
+            medicine["min_temperature_c"],
+            medicine["max_temperature_c"]
+        )
+
+    except ValueError:
+        logger.warning("Unknown medicine code: %s", medicine_code)
+        return None
+
+
+def validate_reading(reading, medicine_limits=None):
     errors = []
 
     # Check required fields
@@ -58,6 +103,7 @@ def validate_reading(reading):
 
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             errors.append(f"{field} must be numeric")
+
         elif not math.isfinite(value):
             errors.append(f"{field} must be a finite number")
 
@@ -77,14 +123,21 @@ def validate_reading(reading):
 
     # Check timestamp
     try:
+        if not isinstance(reading["recorded_at"], str):
+            raise TypeError("Timestamp must be a string")
+
         datetime.fromisoformat(
             reading["recorded_at"].replace("Z", "+00:00")
         )
+
     except (ValueError, TypeError):
         errors.append("Invalid timestamp format")
 
     # Check medicine-specific temperature limits
-    limits = get_medicine_limits(reading["medicine_code"])
+    limits = get_medicine_limits(
+        reading["medicine_code"],
+        medicine_limits
+    )
 
     if limits is None:
         errors.append("Unknown medicine code")
@@ -94,7 +147,7 @@ def validate_reading(reading):
 
     min_temp, max_temp = limits
 
-    # A temperature breach is valid data, not an invalid record
+    # Temperature breaches are valid sensor records
     if not min_temp <= reading["temperature_c"] <= max_temp:
         reading["temperature_status"] = "BREACH"
     else:
@@ -107,13 +160,18 @@ def validate_all_readings(readings):
     valid_readings = []
     invalid_readings = []
 
+    # Load all medicine thresholds only once for this batch
+    medicine_limits = load_medicine_limits()
+
     for reading in readings:
         is_valid, errors, checked_reading = validate_reading(
-            reading.copy()
+            reading.copy(),
+            medicine_limits
         )
 
         if is_valid:
             valid_readings.append(checked_reading)
+
         else:
             invalid_readings.append({
                 "reading": checked_reading,
@@ -157,6 +215,7 @@ def main():
 
     if breach_count:
         print("\nSample temperature breach:")
+
         for reading in valid_readings:
             if reading["temperature_status"] == "BREACH":
                 print(reading)
