@@ -1,10 +1,13 @@
 
 import logging
+from datetime import timedelta
 
 from database.connection import get_connection
 
 
 logger = logging.getLogger(__name__)
+
+MAX_EXCURSION_GAP_MINUTES = 5
 
 
 def fetch_cleaned_readings():
@@ -127,6 +130,119 @@ def monitor_temperature(readings):
     return monitored_readings
 
 
+def detect_temperature_excursions(monitored_readings):
+    """
+    Group consecutive temperature breaches into excursion events.
+
+    A new excursion starts when:
+    - A breach follows a normal reading.
+    - The breach direction changes.
+    - The time gap between breached readings exceeds 5 minutes.
+
+    A normal reading ends the current excursion.
+    """
+
+    excursions = []
+
+    readings_by_shipment = {}
+
+    for reading in monitored_readings:
+        shipment_id = reading["shipment_id"]
+
+        readings_by_shipment.setdefault(
+            shipment_id, []
+        ).append(reading)
+
+    for shipment_id, readings in readings_by_shipment.items():
+
+        readings.sort(key=lambda item: item["recorded_at"])
+
+        current_excursion = None
+
+        for reading in readings:
+
+            if reading["temperature_status"] == "NORMAL":
+
+                if current_excursion is not None:
+                    excursions.append(current_excursion)
+                    current_excursion = None
+
+                continue
+
+            breach_type = reading["breach_type"]
+            recorded_at = reading["recorded_at"]
+            temperature = reading["temperature_c"]
+
+            if current_excursion is not None:
+
+                previous_time = current_excursion["end_time"]
+
+                time_gap = recorded_at - previous_time
+
+                same_breach_type = (
+                    current_excursion["breach_type"] == breach_type
+                )
+
+                within_time_gap = (
+                    time_gap <= timedelta(
+                        minutes=MAX_EXCURSION_GAP_MINUTES
+                    )
+                )
+
+                if not same_breach_type or not within_time_gap:
+                    excursions.append(current_excursion)
+                    current_excursion = None
+
+            if current_excursion is None:
+
+                current_excursion = {
+                    "shipment_id": shipment_id,
+                    "shipment_code": reading["shipment_code"],
+                    "medicine_code": reading["medicine_code"],
+                    "breach_type": breach_type,
+                    "start_time": recorded_at,
+                    "end_time": recorded_at,
+                    "duration_minutes": 0.0,
+                    "reading_count": 1,
+                    "min_temperature_c": temperature,
+                    "max_temperature_c": temperature
+                }
+
+            else:
+
+                current_excursion["end_time"] = recorded_at
+
+                current_excursion["duration_minutes"] = (
+                    recorded_at -
+                    current_excursion["start_time"]
+                ).total_seconds() / 60
+
+                current_excursion["reading_count"] += 1
+
+                current_excursion["min_temperature_c"] = min(
+                    current_excursion["min_temperature_c"],
+                    temperature
+                )
+
+                current_excursion["max_temperature_c"] = max(
+                    current_excursion["max_temperature_c"],
+                    temperature
+                )
+
+        if current_excursion is not None:
+            excursions.append(current_excursion)
+
+    excursions.sort(key=lambda item: item["start_time"])
+
+    logger.info(
+        "Temperature excursion detection completed. "
+        "Total excursions: %d",
+        len(excursions)
+    )
+
+    return excursions
+
+
 def main():
     """Run the temperature monitoring process."""
 
@@ -135,6 +251,10 @@ def main():
     readings = fetch_cleaned_readings()
 
     monitored_readings = monitor_temperature(readings)
+
+    excursions = detect_temperature_excursions(
+        monitored_readings
+    )
 
     normal_count = sum(
         1 for reading in monitored_readings
@@ -162,13 +282,13 @@ def main():
         lower_breach_count + upper_breach_count
     )
 
-    if lower_breach_count or upper_breach_count:
-        print("\nSample temperature violation:")
+    print("\nTEMPERATURE EXCURSION SUMMARY")
+    print("=" * 45)
+    print("Total excursions:", len(excursions))
 
-        for reading in monitored_readings:
-            if reading["temperature_status"] == "BREACH":
-                print(reading)
-                break
+    if excursions:
+        print("\nSample excursion:")
+        print(excursions[0])
 
     print("\nTemperature monitoring completed.")
 
