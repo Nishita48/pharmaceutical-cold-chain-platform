@@ -39,3 +39,5 @@ ml/reports/*.csv
 ml/reports/*.json
 # Generated model artifacts
 ml/models/
+# Database backups
+backups/
