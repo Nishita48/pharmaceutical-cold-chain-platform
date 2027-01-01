@@ -8,6 +8,7 @@ from database.connection import get_connection
 logger = logging.getLogger(__name__)
 
 MAX_EXCURSION_GAP_MINUTES = 5
+PROLONGED_VIOLATION_THRESHOLD_MINUTES = 15
 
 
 def fetch_cleaned_readings():
@@ -130,6 +131,23 @@ def monitor_temperature(readings):
     return monitored_readings
 
 
+def classify_excursion_duration(excursion):
+    """
+    Classify an excursion based on its duration.
+
+    An excursion lasting 15 minutes or more is PROLONGED.
+    An excursion lasting less than 15 minutes is SHORT.
+    """
+
+    if (
+        excursion["duration_minutes"]
+        >= PROLONGED_VIOLATION_THRESHOLD_MINUTES
+    ):
+        return "PROLONGED"
+
+    return "SHORT"
+
+
 def detect_temperature_excursions(monitored_readings):
     """
     Group consecutive temperature breaches into excursion events.
@@ -164,6 +182,9 @@ def detect_temperature_excursions(monitored_readings):
             if reading["temperature_status"] == "NORMAL":
 
                 if current_excursion is not None:
+                    current_excursion["violation_duration_status"] = (
+                        classify_excursion_duration(current_excursion)
+                    )
                     excursions.append(current_excursion)
                     current_excursion = None
 
@@ -190,6 +211,9 @@ def detect_temperature_excursions(monitored_readings):
                 )
 
                 if not same_breach_type or not within_time_gap:
+                    current_excursion["violation_duration_status"] = (
+                        classify_excursion_duration(current_excursion)
+                    )
                     excursions.append(current_excursion)
                     current_excursion = None
 
@@ -230,6 +254,9 @@ def detect_temperature_excursions(monitored_readings):
                 )
 
         if current_excursion is not None:
+            current_excursion["violation_duration_status"] = (
+                classify_excursion_duration(current_excursion)
+            )
             excursions.append(current_excursion)
 
     excursions.sort(key=lambda item: item["start_time"])
@@ -271,6 +298,16 @@ def main():
         if reading["breach_type"] == "UPPER_BREACH"
     )
 
+    short_excursion_count = sum(
+        1 for excursion in excursions
+        if excursion["violation_duration_status"] == "SHORT"
+    )
+
+    prolonged_excursion_count = sum(
+        1 for excursion in excursions
+        if excursion["violation_duration_status"] == "PROLONGED"
+    )
+
     print("\nTEMPERATURE MONITORING SUMMARY")
     print("=" * 45)
     print("Total readings:", len(monitored_readings))
@@ -285,6 +322,8 @@ def main():
     print("\nTEMPERATURE EXCURSION SUMMARY")
     print("=" * 45)
     print("Total excursions:", len(excursions))
+    print("Short excursions:", short_excursion_count)
+    print("Prolonged excursions:", prolonged_excursion_count)
 
     if excursions:
         print("\nSample excursion:")
