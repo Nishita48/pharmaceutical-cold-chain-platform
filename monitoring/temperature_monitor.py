@@ -3,6 +3,8 @@ import logging
 from datetime import timedelta
 
 from database.connection import get_connection
+from monitoring.ml_data_provider import fetch_recent_shipment_readings
+from ml.live_prediction_service import prediction_service
 
 
 logger = logging.getLogger(__name__)
@@ -270,8 +272,72 @@ def detect_temperature_excursions(monitored_readings):
     return excursions
 
 
+def predict_shipment_risks(monitored_readings):
+    """
+    Generate one ML prediction per shipment using its
+    latest 12 cleaned sensor readings.
+
+    ML predictions are kept separate from actual
+    temperature breach classifications.
+    """
+
+    shipment_details = {}
+
+    for reading in monitored_readings:
+        shipment_id = reading["shipment_id"]
+
+        shipment_details[shipment_id] = {
+            "shipment_code": reading["shipment_code"],
+            "medicine_code": reading["medicine_code"]
+        }
+
+    predictions = []
+
+    for shipment_id, details in shipment_details.items():
+
+        try:
+            recent_readings = fetch_recent_shipment_readings(
+                shipment_id,
+                limit=12
+            )
+
+            result = prediction_service.predict(recent_readings)
+
+            prediction = {
+                "shipment_id": shipment_id,
+                "shipment_code": details["shipment_code"],
+                "medicine_code": details["medicine_code"],
+                **result
+            }
+
+            predictions.append(prediction)
+
+            logger.info(
+                "ML prediction for %s: %s (probability: %.4f)",
+                details["shipment_code"],
+                result["prediction_status"],
+                result["breach_probability"]
+            )
+
+        except Exception:
+            logger.exception(
+                "ML prediction failed for shipment %s",
+                details["shipment_code"]
+            )
+
+            predictions.append({
+                "shipment_id": shipment_id,
+                "shipment_code": details["shipment_code"],
+                "medicine_code": details["medicine_code"],
+                "prediction_status": "ERROR",
+                "error": "Prediction could not be generated."
+            })
+
+    return predictions
+
+
 def main():
-    """Run the temperature monitoring process."""
+    """Run temperature monitoring and ML early-warning prediction."""
 
     logger.info("Starting temperature monitoring")
 
@@ -280,6 +346,11 @@ def main():
     monitored_readings = monitor_temperature(readings)
 
     excursions = detect_temperature_excursions(
+        monitored_readings
+    )
+
+    # Run one ML prediction for each shipment.
+    ml_predictions = predict_shipment_risks(
         monitored_readings
     )
 
@@ -308,6 +379,21 @@ def main():
         if excursion["violation_duration_status"] == "PROLONGED"
     )
 
+    early_warning_count = sum(
+        1 for prediction in ml_predictions
+        if prediction["prediction_status"] == "EARLY_WARNING"
+    )
+
+    ml_normal_count = sum(
+        1 for prediction in ml_predictions
+        if prediction["prediction_status"] == "NORMAL"
+    )
+
+    ml_error_count = sum(
+        1 for prediction in ml_predictions
+        if prediction["prediction_status"] == "ERROR"
+    )
+
     print("\nTEMPERATURE MONITORING SUMMARY")
     print("=" * 45)
     print("Total readings:", len(monitored_readings))
@@ -328,6 +414,39 @@ def main():
     if excursions:
         print("\nSample excursion:")
         print(excursions[0])
+
+    print("\nML EARLY WARNING SUMMARY")
+    print("=" * 45)
+    print("Shipments evaluated:", len(ml_predictions))
+    print("Early warnings:", early_warning_count)
+    print("Predicted normal:", ml_normal_count)
+    print("Prediction errors:", ml_error_count)
+    print("Prediction horizon: 30 minutes")
+    print("Prediction threshold: 0.43")
+
+    for prediction in ml_predictions:
+
+        if prediction["prediction_status"] == "ERROR":
+            print(
+                f"\n{prediction['shipment_code']}: "
+                "Prediction failed"
+            )
+            continue
+
+        print(
+            f"\n{prediction['shipment_code']} "
+            f"({prediction['medicine_code']})"
+        )
+
+        print(
+            "Status:",
+            prediction["prediction_status"]
+        )
+
+        print(
+            "Breach probability:",
+            f"{prediction['breach_probability']:.2%}"
+        )
 
     print("\nTemperature monitoring completed.")
 
