@@ -1,4 +1,3 @@
-
 import json
 import sys
 import logging
@@ -7,17 +6,20 @@ import psycopg
 from pathlib import Path
 from datetime import datetime
 
-from ingestion.clean_readings import clean_readings
+# Project root directory
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-# Allow importing connection.py from this folder
+# Add project root to Python module search path
+sys.path.insert(0, str(PROJECT_ROOT))
+
+# Add database directory to Python module search path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from ingestion.clean_readings import clean_readings
 from connection import get_connection
 from utils.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 DATA_FILE = (
     PROJECT_ROOT
@@ -224,36 +226,6 @@ def insert_raw_readings(shipments):
 
                         cursor.execute(
                             """
-                            SELECT raw_reading_id
-                            FROM sensor_readings_raw
-                            WHERE shipment_id = %s
-                              AND recorded_at IS NOT DISTINCT FROM %s
-                              AND temperature_c IS NOT DISTINCT FROM %s
-                              AND humidity_percent IS NOT DISTINCT FROM %s
-                              AND latitude IS NOT DISTINCT FROM %s
-                              AND longitude IS NOT DISTINCT FROM %s;
-                            """,
-                            (
-                                shipment_id,
-                                recorded_at,
-                                reading["temperature_c"],
-                                reading["humidity_percent"],
-                                reading["latitude"],
-                                reading["longitude"]
-                            )
-                        )
-
-                        if cursor.fetchone():
-                            skipped_count += 1
-
-                            logger.debug(
-                                "Duplicate raw sensor reading skipped for shipment: %s",
-                                shipment["shipment_code"]
-                            )
-                            continue
-
-                        cursor.execute(
-                            """
                             INSERT INTO sensor_readings_raw (
                                 shipment_id,
                                 temperature_c,
@@ -263,7 +235,9 @@ def insert_raw_readings(shipments):
                                 recorded_at,
                                 raw_payload
                             )
-                            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb);
+                            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+                            ON CONFLICT (shipment_id, recorded_at)
+                            DO NOTHING;
                             """,
                             (
                                 shipment_id,
@@ -276,12 +250,22 @@ def insert_raw_readings(shipments):
                             )
                         )
 
-                        inserted_count += 1
+                        if cursor.rowcount == 1:
+                            inserted_count += 1
+                        else:
+                            skipped_count += 1
+
+                            logger.debug(
+                                "Duplicate raw sensor reading skipped "
+                                "for shipment: %s",
+                                shipment["shipment_code"]
+                            )
 
         logger.info(
             "Raw sensor reading insertion completed. New readings inserted: %d",
             inserted_count
         )
+
         logger.info(
             "Existing raw sensor readings skipped: %d",
             skipped_count
