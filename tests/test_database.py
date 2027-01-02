@@ -102,11 +102,17 @@ class TestDatabaseInsertion(unittest.TestCase):
         }]
 
         cursor = self.get_mock_cursor(mock_connection)
-        cursor.fetchone.side_effect = [(101,), None]
+
+        # First execution retrieves shipment ID.
+        cursor.fetchone.return_value = (101,)
+
+        # Second execution inserts the raw reading.
+        cursor.rowcount = 1
 
         insert_raw_readings(shipments)
 
-        self.assertEqual(cursor.execute.call_count, 3)
+        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(cursor.rowcount, 1)
 
     @patch("insert_data.get_connection")
     def test_duplicate_raw_reading_is_skipped(self, mock_connection):
@@ -122,11 +128,16 @@ class TestDatabaseInsertion(unittest.TestCase):
         }]
 
         cursor = self.get_mock_cursor(mock_connection)
-        cursor.fetchone.side_effect = [(101,), (500,)]
+
+        cursor.fetchone.return_value = (101,)
+
+        # ON CONFLICT DO NOTHING results in zero inserted rows.
+        cursor.rowcount = 0
 
         insert_raw_readings(shipments)
 
         self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(cursor.rowcount, 0)
 
     @patch("insert_data.get_connection")
     def test_missing_shipment_reference(self, mock_connection):
@@ -155,11 +166,14 @@ class TestDatabaseInsertion(unittest.TestCase):
         }]
 
         cursor = self.get_mock_cursor(mock_connection)
-        cursor.fetchone.side_effect = [(101,), None]
+        cursor.fetchone.return_value = (101,)
+
+        # Shipment lookup succeeds; raw insertion raises an error.
         cursor.execute.side_effect = [
             None,
-            None,
-            psycopg.errors.CheckViolation("Test SQL constraint error")
+            psycopg.errors.CheckViolation(
+                "Test SQL constraint error"
+            )
         ]
 
         with self.assertRaises(psycopg.Error):
